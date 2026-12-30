@@ -1,0 +1,16 @@
+import express from "express";
+import { register, login, getMe } from "../controllers/authController.js";
+import { protect, authorize } from "../middleware/auth.js";
+
+const router = express.Router();
+
+router.post("/register", register);
+router.post("/login", login);
+router.get("/me", protect, getMe);
+
+// Quick test route to verify role guard
+router.get("/admin-check", protect, authorize("admin"), (req, res) => {
+  res.json({ message: "Admin access granted", user: req.user.email });
+});
+
+export default router;
