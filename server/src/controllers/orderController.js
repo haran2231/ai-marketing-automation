@@ -58,3 +58,144 @@ export const getMyOrders = async (req, res, next) => {
     next(err);
   }
 };
+
+// POST /api/orders/:id/return  (Customer requests return)
+export const requestReturn = async (req, res, next) => {
+  try {
+    const { reason } = req.body;
+    if (!reason) {
+      res.status(400);
+      throw new Error("Please provide a return reason");
+    }
+
+    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    if (!order) {
+      res.status(404);
+      throw new Error("Order not found");
+    }
+
+    if (order.status !== "delivered") {
+      res.status(400);
+      throw new Error("Return can only be requested after delivery");
+    }
+
+    order.status = "return_requested";
+    order.returnDetails = {
+      ...order.returnDetails,
+      reason,
+      requestedAt: new Date(),
+    };
+    await order.save();
+
+    res.json(order);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PUT /api/orders/:id/return-receipt  (Customer updates courier receipt)
+export const submitReturnReceipt = async (req, res, next) => {
+  try {
+    const { courierName, trackingNumber, receiptUrl } = req.body;
+    if (!courierName || !trackingNumber) {
+      res.status(400);
+      throw new Error("Courier name and tracking number are required");
+    }
+
+    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    if (!order) {
+      res.status(404);
+      throw new Error("Order not found");
+    }
+
+    if (order.status !== "return_requested") {
+      res.status(400);
+      throw new Error("Please request a return first");
+    }
+
+    order.status = "return_dispatched";
+    order.returnDetails = {
+      ...order.returnDetails,
+      courierName,
+      trackingNumber,
+      receiptUrl: receiptUrl || "",
+      dispatchedAt: new Date(),
+    };
+    await order.save();
+
+    res.json(order);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PUT /api/orders/:id/status  (Admin updates dispatch/delivery/return_received)
+export const updateOrderStatus = async (req, res, next) => {
+  try {
+    const { status, courierName, trackingNumber, receiptUrl } = req.body;
+    const order = await Order.findById(req.params.id);
+    if (!order) {
+      res.status(404);
+      throw new Error("Order not found");
+    }
+
+    order.status = status;
+
+    if (status === "dispatched") {
+      order.dispatchDetails = {
+        courierName: courierName || order.dispatchDetails.courierName,
+        trackingNumber: trackingNumber || order.dispatchDetails.trackingNumber,
+        receiptUrl: receiptUrl || order.dispatchDetails.receiptUrl,
+        dispatchedAt: new Date(),
+      };
+    }
+
+    if (status === "return_received") {
+      order.returnDetails = {
+        ...order.returnDetails,
+        receivedAt: new Date(),
+      };
+    }
+
+    await order.save();
+    res.json(order);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/orders/admin/all  (Admin view all orders)
+export const getAllOrders = async (req, res, next) => {
+  try {
+    const orders = await Order.find()
+      .populate("user", "name email mobile")
+      .sort({ createdAt: -1 });
+    res.json(orders);
+  } catch (err) {
+    next(err);
+  }
+};
+
+
+// PUT /api/orders/:id/cancel  (Customer cancels only before "packed")
+export const cancelOrder = async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    if (!order) {
+      res.status(404);
+      throw new Error("Order not found");
+    }
+
+    if (order.status !== "placed") {
+      res.status(400);
+      throw new Error("Order cannot be cancelled once it is packed or dispatched");
+    }
+
+    order.status = "cancelled";
+    await order.save();
+
+    res.json({ message: "Order cancelled successfully", order });
+  } catch (err) {
+    next(err);
+  }
+};

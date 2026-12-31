@@ -10,6 +10,7 @@ import Login from "./pages/store/Login";
 import Register from "./pages/store/Register";
 import { CartProvider } from "./context/CartContext";
 import Profile from "./pages/store/Profile";
+import Orders from "./pages/store/Orders";
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/orders" element={<Orders />} />
             </Routes>
           </main>
           <Footer />

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../../api/axios";
+import { useCart } from "../../context/CartContext";
 
 export default function Cart() {
   const [cart, setCart] = useState({ items: [] });
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const { refreshCartCount } = useCart();
 
   const fetchCart = () => {
     setLoading(true);
@@ -23,6 +25,7 @@ export default function Cart() {
   const handleRemove = async (productId) => {
     const res = await api.delete(`/cart/${productId}`);
     setCart(res.data);
+    await refreshCartCount();
   };
 
   const subtotal = cart.items.reduce(

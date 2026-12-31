@@ -49,6 +49,9 @@ export default function Navbar() {
               </span>
             )}
           </Link>
+          <Link to="/orders" className="hover:text-teal-600 transition">
+            Orders
+          </Link>
           <Link
             to="/profile"
             className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition"
