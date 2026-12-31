@@ -10,6 +10,7 @@ import {
   getAdminStats,
   getCustomerTimeline,
   getAudienceCustomers,
+  sendBirthdayWish
 } from "../controllers/authController.js";
 
 const router = express.Router();
@@ -23,6 +24,7 @@ router.get("/customers", protect, authorize("admin"), getCustomers);
 router.get("/admin/stats", protect, authorize("admin"), getAdminStats);
 router.get("/customers/audience", protect, authorize("admin"), getAudienceCustomers);
 router.get("/customers/:id/timeline", protect, authorize("admin"), getCustomerTimeline);
+router.post("/customers/:id/birthday-wish", protect, authorize("admin"), sendBirthdayWish);
 
 // Quick test route to verify role guard
 router.get("/admin-check", protect, authorize("admin"), (req, res) => {

@@ -7,6 +7,7 @@ import Product from "../models/Product.js";
 import Order from "../models/Order.js";
 import Event from "../models/Event.js";
 import Cart from "../models/Cart.js";
+import { sendBirthdayWishEmail } from "../services/emailService.js";
 
 const generateToken = (id, role) =>
   jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: "7d" });
@@ -234,55 +235,126 @@ export const getCustomerTimeline = async (req, res, next) => {
 };
 
 // GET /api/auth/customers/audience?segment=abandoned_cart  (Admin audience filter)
+// GET /api/auth/customers/audience?segment=...&month=...&day=...&city=...&ageGroup=...
 export const getAudienceCustomers = async (req, res, next) => {
   try {
-    const { segment = "all" } = req.query;
+    const {
+      segment = "all",
+      month,
+      day,
+      city,
+      ageGroup,
+    } = req.query;
 
-    // 1. Abandoned cart: users who currently have items in their Cart
+    let customers = [];
+
     if (segment === "abandoned_cart") {
       const carts = await Cart.find({ "items.0": { $exists: true } })
-        .populate(
-          "user",
-          "name email mobile whatsappNumber address isVerified createdAt",
-        )
+        .populate("user", "name email mobile whatsappNumber address dob role isVerified createdAt")
         .populate("items.product", "name price ageGroup category imageUrl")
         .sort({ updatedAt: -1 });
 
-      const audience = carts
+      customers = carts
         .filter((c) => c.user && c.user.role !== "admin")
         .map((c) => ({
           ...c.user.toObject(),
           cartItemCount: c.items.reduce((sum, i) => sum + i.quantity, 0),
           cartValue: c.items.reduce(
             (sum, i) => sum + (i.product?.price || 0) * i.quantity,
-            0,
+            0
           ),
-          cartUpdatedAt: c.updatedAt,
-          cartProducts: c.items.map((i) => i.product?.name).filter(Boolean),
         }));
-
-      return res.json({ segment, count: audience.length, customers: audience });
-    }
-
-    // 2. Buyers: customers who have placed at least one order
-    if (segment === "buyers") {
-      const buyerIds = await Order.distinct("user");
-      const customers = await User.find({
-        _id: { $in: buyerIds },
+    } else if (segment === "not_purchased") {
+      const orderedIds = await Order.distinct("user");
+      customers = await User.find({
         role: "customer",
+        _id: { $nin: orderedIds },
       })
         .select("-password")
         .sort({ createdAt: -1 });
+    } else if (segment === "buyers") {
+      const buyerIds = await Order.distinct("user", {
+        status: { $ne: "cancelled" },
+      });
+      customers = await User.find({
+        role: "customer",
+        _id: { $in: buyerIds },
+      })
+        .select("-password")
+        .sort({ createdAt: -1 });
+    } else if (
+      ["cancelled", "return_requested", "return_dispatched", "refunded"].includes(segment)
+    ) {
+      const ids = await Order.distinct("user", { status: segment });
+      customers = await User.find({
+        role: "customer",
+        _id: { $in: ids },
+      })
+        .select("-password")
+        .sort({ createdAt: -1 });
+    } else if (segment === "birthday_today") {
+      const today = new Date();
+      const m = today.getMonth() + 1;
+      const d = today.getDate();
+      customers = await User.find({
+        role: "customer",
+        dob: { $ne: null },
+        $expr: {
+          $and: [
+            { $eq: [{ $month: "$dob" }, m] },
+            { $eq: [{ $dayOfMonth: "$dob" }, d] },
+          ],
+        },
+      }).select("-password");
+    } else if (segment === "birthday_month") {
+      const m = Number(month) || new Date().getMonth() + 1;
+      const exprConditions = [{ $eq: [{ $month: "$dob" }, m] }];
+      if (day) exprConditions.push({ $eq: [{ $dayOfMonth: "$dob" }, Number(day)] });
 
-      return res.json({ segment, count: customers.length, customers });
+      customers = await User.find({
+        role: "customer",
+        dob: { $ne: null },
+        $expr: { $and: exprConditions },
+      }).select("-password");
+    } else {
+      customers = await User.find({ role: "customer" })
+        .select("-password")
+        .sort({ createdAt: -1 });
     }
 
-    // 3. Default: all customers
-    const customers = await User.find({ role: "customer" })
-      .select("-password")
-      .sort({ createdAt: -1 });
+    // Optional City filter (in-memory so it works cleanly across all segments)
+    if (city && city.trim()) {
+      const q = city.trim().toLowerCase();
+      customers = customers.filter((c) =>
+        (c.address?.city || "").toLowerCase().includes(q)
+      );
+    }
 
-    res.json({ segment: "all", count: customers.length, customers });
+    // Optional Age Group interest filter (from tracked Events)
+    if (ageGroup && ageGroup.trim()) {
+      const matchingIds = await Event.distinct("user", {
+        "metadata.ageGroup": ageGroup.trim(),
+      });
+      const idSet = new Set(matchingIds.map((id) => id.toString()));
+      customers = customers.filter((c) => idSet.has(c._id.toString()));
+    }
+
+    res.json({ segment, count: customers.length, customers });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/customers/:id/birthday-wish  (Admin sends birthday email)
+export const sendBirthdayWish = async (req, res, next) => {
+  try {
+    const customer = await User.findById(req.params.id).select("name email");
+    if (!customer) {
+      res.status(404);
+      throw new Error("Customer not found");
+    }
+    await sendBirthdayWishEmail(customer.email, customer.name);
+    res.json({ message: `Birthday wish sent to ${customer.email}` });
   } catch (err) {
     next(err);
   }

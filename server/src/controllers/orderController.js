@@ -1,6 +1,8 @@
 import Cart from "../models/Cart.js";
 import Order from "../models/Order.js";
+import User from "../models/User.js";
 import { trackEvent } from "../services/eventService.js";
+import { sendOrderStatusEmail } from "../services/emailService.js";
 
 // POST /api/orders  (Test checkout)
 export const placeOrder = async (req, res, next) => {
@@ -51,6 +53,7 @@ export const placeOrder = async (req, res, next) => {
         itemCount: order.items.length,
       },
     });
+    sendOrderStatusEmail(req.user.email, req.user.name, order, "placed");
 
     // Clear cart after successful order
     cart.items = [];
@@ -104,11 +107,13 @@ export const requestReturn = async (req, res, next) => {
       requestedAt: new Date(),
     };
     await order.save();
+
     trackEvent({
       userId: req.user._id,
       eventType: "return_requested",
       metadata: { orderId: order._id, reason },
     });
+    sendOrderStatusEmail(req.user.email, req.user.name, order, "return_requested");
 
     res.json(order);
   } catch (err) {
@@ -148,6 +153,7 @@ export const submitReturnReceipt = async (req, res, next) => {
       dispatchedAt: new Date(),
     };
     await order.save();
+
     trackEvent({
       userId: req.user._id,
       eventType: "return_dispatched",
@@ -157,6 +163,7 @@ export const submitReturnReceipt = async (req, res, next) => {
         trackingNumber,
       },
     });
+    sendOrderStatusEmail(req.user.email, req.user.name, order, "return_dispatched");
 
     res.json(order);
   } catch (err) {
@@ -211,6 +218,10 @@ export const updateOrderStatus = async (req, res, next) => {
         },
       });
     }
+
+    const orderOwner = await User.findById(order.user).select("name email");
+    sendOrderStatusEmail(orderOwner?.email, orderOwner?.name, order, order.status);
+
     res.json(order);
   } catch (err) {
     next(err);
@@ -250,11 +261,13 @@ export const cancelOrder = async (req, res, next) => {
 
     order.status = "cancelled";
     await order.save();
+
     trackEvent({
       userId: req.user._id,
       eventType: "order_cancelled",
       metadata: { orderId: order._id, totalAmount: order.totalAmount },
     });
+    sendOrderStatusEmail(req.user.email, req.user.name, order, "cancelled");
 
     res.json({ message: "Order cancelled successfully", order });
   } catch (err) {
@@ -305,6 +318,9 @@ export const processRefund = async (req, res, next) => {
         referenceId: dummyRef,
       },
     });
+
+    const orderOwner = await User.findById(order.user).select("name email");
+    sendOrderStatusEmail(orderOwner?.email, orderOwner?.name, order, order.status);
 
     res.json({ message: "Refund processed successfully", order });
   } catch (err) {
