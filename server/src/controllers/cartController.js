@@ -1,5 +1,7 @@
 import Cart from "../models/Cart.js";
 import Product from "../models/Product.js";
+import Journey from "../models/Journey.js";
+import JourneyEnrollment from "../models/JourneyEnrollment.js";
 import { trackEvent } from "../services/eventService.js";
 
 // GET /api/cart
@@ -78,11 +80,37 @@ export const removeFromCart = async (req, res, next) => {
       (i) => i.product.toString() !== req.params.productId,
     );
     await cart.save();
+
     trackEvent({
       userId: req.user._id,
       eventType: "removed_from_cart",
       metadata: { productId: req.params.productId },
     });
+
+    // If the cart is now empty, exit active cart-triggered journeys and decrement count
+    if (cart.items.length === 0) {
+      const activeEnrollments = await JourneyEnrollment.find({
+        user: req.user._id,
+        status: "active",
+        triggerEvent: { $in: ["added_to_cart", "cart_abandoned"] },
+      });
+
+      if (activeEnrollments.length > 0) {
+        await JourneyEnrollment.updateMany(
+          { _id: { $in: activeEnrollments.map((e) => e._id) } },
+          { $set: { status: "completed" } },
+        );
+
+        const journeyIds = [
+          ...new Set(activeEnrollments.map((e) => e.journey.toString())),
+        ];
+        await Journey.updateMany(
+          { _id: { $in: journeyIds }, enrolledCount: { $gt: 0 } },
+          { $inc: { enrolledCount: -1 } },
+        );
+      }
+    }
+
     await cart.populate("items.product");
     res.json(cart);
   } catch (err) {

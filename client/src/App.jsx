@@ -17,6 +17,7 @@ import AdminProducts from "./pages/admin/AdminProducts";
 import AdminCustomers from "./pages/admin/AdminCustomers";
 import AdminOrders from "./pages/admin/AdminOrders";
 import AdminCustomerDetail from "./pages/admin/AdminCustomerDetail";
+import AdminJourneys from "./pages/admin/AdminJourneys";
 
 export default function App() {
   return (
@@ -77,6 +78,7 @@ export default function App() {
                     </AdminRoute>
                   }
                 />
+                <Route path="/admin/journeys" element={<AdminJourneys />} />
               </Routes>
             </main>
             <Footer />

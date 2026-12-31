@@ -55,6 +55,12 @@ export default function Navbar() {
               >
                 Customers
               </Link>
+              <Link
+                to="/admin/journeys"
+                className="hover:text-teal-600 transition"
+              >
+                Journeys
+              </Link>
             </>
           ) : (
             <>

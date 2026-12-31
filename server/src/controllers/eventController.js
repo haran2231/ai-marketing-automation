@@ -1,4 +1,5 @@
 import Event from "../models/Event.js";
+import { trackEvent } from "../services/eventService.js";
 
 // POST /api/events  (Customer logs frontend events like product_viewed)
 export const logEvent = async (req, res, next) => {
@@ -9,8 +10,8 @@ export const logEvent = async (req, res, next) => {
       throw new Error("eventType is required");
     }
 
-    const event = await Event.create({
-      user: req.user._id,
+    const event = await trackEvent({
+      userId: req.user._id,
       eventType,
       metadata,
     });
