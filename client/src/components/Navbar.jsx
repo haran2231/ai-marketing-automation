@@ -5,7 +5,6 @@ import { useCart } from "../context/CartContext";
 export default function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  // inside Navbar():
   const { cartCount } = useCart();
 
   const handleLogout = () => {
@@ -29,15 +28,20 @@ export default function Navbar() {
 
         {/* Nav Links */}
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          {user?.role === "admin" && (
+            <Link
+              to="/admin"
+              className="text-teal-700 font-semibold hover:underline"
+            >
+              Admin
+            </Link>
+          )}
           <Link to="/" className="hover:text-teal-600 transition">
             Shop
           </Link>
           <a href="/#why-us" className="hover:text-teal-600 transition">
             Why Us
           </a>
-          {/* <Link to="/cart" className="hover:text-teal-600 transition">
-            Cart
-          </Link> */}
           <Link
             to="/cart"
             className="relative hover:text-teal-600 transition inline-flex items-center gap-1"
@@ -49,15 +53,19 @@ export default function Navbar() {
               </span>
             )}
           </Link>
-          <Link to="/orders" className="hover:text-teal-600 transition">
-            Orders
-          </Link>
-          <Link
-            to="/profile"
-            className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition"
-          >
-            Profile
-          </Link>
+          {user && (
+            <>
+              <Link to="/orders" className="hover:text-teal-600 transition">
+                Orders
+              </Link>
+              <Link
+                to="/profile"
+                className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition"
+              >
+                Profile
+              </Link>
+            </>
+          )}
         </nav>
 
         {/* Auth Actions */}
@@ -67,17 +75,6 @@ export default function Navbar() {
               <span className="hidden sm:inline text-sm text-slate-600">
                 Hi, <strong className="text-slate-900">{user.name}</strong>
               </span>
-              <Link
-                to="/cart"
-                className="relative hover:text-teal-600 transition inline-flex items-center gap-1"
-              >
-                <span>Cart</span>
-                {cartCount > 0 && (
-                  <span className="absolute -top-2.5 -right-4 min-w-[18px] h-[18px] px-1 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">
-                    {cartCount}
-                  </span>
-                )}
-              </Link>
               <button
                 onClick={handleLogout}
                 className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 transition cursor-pointer"

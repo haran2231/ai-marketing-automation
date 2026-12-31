@@ -13,7 +13,7 @@ const orderItemSchema = new mongoose.Schema(
     size: { type: String, required: true },
     quantity: { type: Number, required: true, min: 1 },
   },
-  { _id: false }
+  { _id: false },
 );
 
 const orderSchema = new mongoose.Schema(
@@ -35,6 +35,7 @@ const orderSchema = new mongoose.Schema(
     paymentMethod: { type: String, default: "TEST_CHECKOUT" },
     status: {
       type: String,
+      // Inside status enum:
       enum: [
         "placed",
         "packed",
@@ -63,8 +64,15 @@ const orderSchema = new mongoose.Schema(
       dispatchedAt: { type: Date, default: null },
       receivedAt: { type: Date, default: null },
     },
+    // Add this field to orderSchema:
+    refundDetails: {
+      amount: { type: Number, default: 0 },
+      referenceId: { type: String, default: "" },
+      note: { type: String, default: "" },
+      refundedAt: { type: Date },
+    },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 export default mongoose.model("Order", orderSchema);

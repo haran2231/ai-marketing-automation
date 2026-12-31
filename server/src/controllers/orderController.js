@@ -261,3 +261,53 @@ export const cancelOrder = async (req, res, next) => {
     next(err);
   }
 };
+
+// PUT /api/orders/:id/refund  (Admin issues dummy refund after return_received)
+export const processRefund = async (req, res, next) => {
+  try {
+    const { amount, referenceId, note } = req.body;
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      res.status(404);
+      throw new Error("Order not found");
+    }
+
+    if (order.status !== "return_received") {
+      res.status(400);
+      throw new Error("Refund can only be processed after return is received");
+    }
+
+    const refundAmount =
+      amount !== undefined && Number(amount) > 0
+        ? Number(amount)
+        : order.totalAmount;
+
+    const dummyRef =
+      referenceId?.trim() || `REF-${Date.now().toString().slice(-8)}`;
+
+    order.status = "refunded";
+    order.refundDetails = {
+      amount: refundAmount,
+      referenceId: dummyRef,
+      note: note?.trim() || "Dummy refund processed by admin",
+      refundedAt: new Date(),
+    };
+
+    await order.save();
+
+    trackEvent({
+      userId: order.user,
+      eventType: "order_refunded",
+      metadata: {
+        orderId: order._id,
+        amount: refundAmount,
+        referenceId: dummyRef,
+      },
+    });
+
+    res.json({ message: "Refund processed successfully", order });
+  } catch (err) {
+    next(err);
+  }
+};

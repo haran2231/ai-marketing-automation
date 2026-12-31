@@ -6,7 +6,8 @@ import {
   submitReturnReceipt,
   updateOrderStatus,
   getAllOrders,
-  cancelOrder
+  cancelOrder,
+  processRefund
 } from "../controllers/orderController.js";
 import { protect, authorize } from "../middleware/auth.js";
 
@@ -23,6 +24,7 @@ router.put("/:id/return-receipt", submitReturnReceipt);
 // Admin routes
 router.get("/admin/all", authorize("admin"), getAllOrders);
 router.put("/:id/status", authorize("admin"), updateOrderStatus);
+router.put("/:id/refund", authorize("admin"), processRefund);
 
 // Customer routes
 router.put("/:id/cancel", cancelOrder);

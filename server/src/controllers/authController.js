@@ -3,6 +3,10 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Otp from "../models/Otp.js";
 import { sendOtpEmail } from "../services/emailService.js";
+import Product from "../models/Product.js";
+import Order from "../models/Order.js";
+import Event from "../models/Event.js";
+import Cart from "../models/Cart.js";
 
 const generateToken = (id, role) =>
   jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: "7d" });
@@ -49,8 +53,17 @@ export const sendOtp = async (req, res, next) => {
 // POST /api/auth/register
 export const register = async (req, res, next) => {
   try {
-    const { name, email, password, mobile, dob, whatsappNumber, otp } = req.body;
-    if (!name || !email || !password || !mobile || !dob || !whatsappNumber || !otp) {
+    const { name, email, password, mobile, dob, whatsappNumber, otp } =
+      req.body;
+    if (
+      !name ||
+      !email ||
+      !password ||
+      !mobile ||
+      !dob ||
+      !whatsappNumber ||
+      !otp
+    ) {
       res.status(400);
       throw new Error("All fields including OTP are required");
     }
@@ -99,7 +112,9 @@ export const login = async (req, res, next) => {
       throw new Error("Please provide email and password");
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select("+password");
+    const user = await User.findOne({ email: email.toLowerCase() }).select(
+      "+password",
+    );
     if (!user || !(await user.matchPassword(password))) {
       res.status(401);
       throw new Error("Invalid email or password");
@@ -151,7 +166,123 @@ export const updateProfile = async (req, res, next) => {
     }
 
     await user.save();
-    res.json({ user: sanitizeUser(user), message: "Profile updated successfully" });
+    res.json({
+      user: sanitizeUser(user),
+      message: "Profile updated successfully",
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/auth/customers  (Admin only)
+export const getCustomers = async (req, res, next) => {
+  try {
+    const customers = await User.find({ role: "customer" })
+      .select("-password")
+      .sort({ createdAt: -1 });
+    res.json({ count: customers.length, customers });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/auth/admin/stats  (Admin only)
+export const getAdminStats = async (req, res, next) => {
+  try {
+    const [totalProducts, totalCustomers, totalOrders, totalEvents] =
+      await Promise.all([
+        Product.countDocuments(),
+        User.countDocuments({ role: "customer" }),
+        Order.countDocuments(),
+        Event.countDocuments(),
+      ]);
+
+    res.json({ totalProducts, totalCustomers, totalOrders, totalEvents });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/auth/customers/:id/timeline  (Admin views one customer's profile + activity timeline)
+export const getCustomerTimeline = async (req, res, next) => {
+  try {
+    const customer = await User.findById(req.params.id).select("-password");
+    if (!customer) {
+      res.status(404);
+      throw new Error("Customer not found");
+    }
+
+    const [events, orders, cart] = await Promise.all([
+      Event.find({ user: customer._id }).sort({ createdAt: -1 }).limit(100),
+      Order.find({ user: customer._id }).sort({ createdAt: -1 }),
+      Cart.findOne({ user: customer._id }).populate(
+        "items.product",
+        "name price imageUrl ageGroup category",
+      ),
+    ]);
+
+    res.json({
+      customer,
+      events,
+      orders,
+      cartItems: cart?.items || [],
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/auth/customers/audience?segment=abandoned_cart  (Admin audience filter)
+export const getAudienceCustomers = async (req, res, next) => {
+  try {
+    const { segment = "all" } = req.query;
+
+    // 1. Abandoned cart: users who currently have items in their Cart
+    if (segment === "abandoned_cart") {
+      const carts = await Cart.find({ "items.0": { $exists: true } })
+        .populate(
+          "user",
+          "name email mobile whatsappNumber address isVerified createdAt",
+        )
+        .populate("items.product", "name price ageGroup category imageUrl")
+        .sort({ updatedAt: -1 });
+
+      const audience = carts
+        .filter((c) => c.user && c.user.role !== "admin")
+        .map((c) => ({
+          ...c.user.toObject(),
+          cartItemCount: c.items.reduce((sum, i) => sum + i.quantity, 0),
+          cartValue: c.items.reduce(
+            (sum, i) => sum + (i.product?.price || 0) * i.quantity,
+            0,
+          ),
+          cartUpdatedAt: c.updatedAt,
+          cartProducts: c.items.map((i) => i.product?.name).filter(Boolean),
+        }));
+
+      return res.json({ segment, count: audience.length, customers: audience });
+    }
+
+    // 2. Buyers: customers who have placed at least one order
+    if (segment === "buyers") {
+      const buyerIds = await Order.distinct("user");
+      const customers = await User.find({
+        _id: { $in: buyerIds },
+        role: "customer",
+      })
+        .select("-password")
+        .sort({ createdAt: -1 });
+
+      return res.json({ segment, count: customers.length, customers });
+    }
+
+    // 3. Default: all customers
+    const customers = await User.find({ role: "customer" })
+      .select("-password")
+      .sort({ createdAt: -1 });
+
+    res.json({ segment: "all", count: customers.length, customers });
   } catch (err) {
     next(err);
   }

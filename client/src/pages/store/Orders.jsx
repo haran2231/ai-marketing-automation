@@ -203,6 +203,29 @@ export default function Orders() {
                     </div>
                   )}
 
+                  {order.status === "refunded" && (
+                    <div className="mt-4 bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-800 space-y-1">
+                      <p className="font-semibold text-emerald-900">
+                        Refund Processed — ₹
+                        {order.refundDetails?.amount || order.totalAmount}
+                      </p>
+                      {order.refundDetails?.referenceId && (
+                        <p>Reference ID: {order.refundDetails.referenceId}</p>
+                      )}
+                      {order.refundDetails?.refundedAt && (
+                        <p>
+                          Date:{" "}
+                          {new Date(
+                            order.refundDetails.refundedAt,
+                          ).toLocaleDateString()}
+                        </p>
+                      )}
+                      {order.refundDetails?.note && (
+                        <p>{order.refundDetails.note}</p>
+                      )}
+                    </div>
+                  )}
+
                   {/* Return Section */}
                   {order.status === "delivered" && (
                     <div className="mt-5 pt-4 border-t border-slate-100">
