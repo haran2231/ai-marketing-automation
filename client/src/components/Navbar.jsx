@@ -1,0 +1,79 @@
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+
+export default function Navbar() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate("/");
+  };
+
+  return (
+    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200">
+      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+        {/* Brand */}
+        <Link to="/" className="flex items-center gap-2">
+          <span className="w-8 h-8 rounded-lg bg-teal-600 text-white font-bold flex items-center justify-center text-sm">
+            LK
+          </span>
+          <span className="font-bold text-lg tracking-tight text-slate-900">
+            LittleKite <span className="text-teal-600 font-medium text-sm">Kids</span>
+          </span>
+        </Link>
+
+        {/* Nav Links */}
+        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <Link to="/" className="hover:text-teal-600 transition">
+            Shop
+          </Link>
+          <a href="/#why-us" className="hover:text-teal-600 transition">
+            Why Us
+          </a>
+          <Link to="/cart" className="hover:text-teal-600 transition">
+            Cart
+          </Link>
+        </nav>
+
+        {/* Auth Actions */}
+        <div className="flex items-center gap-3">
+          {user ? (
+            <>
+              <span className="hidden sm:inline text-sm text-slate-600">
+                Hi, <strong className="text-slate-900">{user.name}</strong>
+              </span>
+              <Link
+                to="/cart"
+                className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition"
+              >
+                Cart
+              </Link>
+              <button
+                onClick={handleLogout}
+                className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 transition cursor-pointer"
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="px-3.5 py-1.5 rounded-lg text-slate-700 text-sm font-medium hover:text-slate-900 transition"
+              >
+                Login
+              </Link>
+              <Link
+                to="/register"
+                className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
+              >
+                Register
+              </Link>
+            </>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
