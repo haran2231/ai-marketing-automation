@@ -1,5 +1,6 @@
 import Cart from "../models/Cart.js";
 import Order from "../models/Order.js";
+import { trackEvent } from "../services/eventService.js";
 
 // POST /api/orders  (Test checkout)
 export const placeOrder = async (req, res, next) => {
@@ -10,7 +11,9 @@ export const placeOrder = async (req, res, next) => {
       throw new Error("Please fill in all shipping address fields");
     }
 
-    const cart = await Cart.findOne({ user: req.user._id }).populate("items.product");
+    const cart = await Cart.findOne({ user: req.user._id }).populate(
+      "items.product",
+    );
     if (!cart || cart.items.length === 0) {
       res.status(400);
       throw new Error("Your cart is empty");
@@ -27,7 +30,7 @@ export const placeOrder = async (req, res, next) => {
 
     const totalAmount = orderItems.reduce(
       (sum, item) => sum + item.price * item.quantity,
-      0
+      0,
     );
 
     const order = await Order.create({
@@ -37,6 +40,16 @@ export const placeOrder = async (req, res, next) => {
       shippingAddress: { fullName, phone, addressLine, city, pincode },
       paymentMethod: "TEST_CHECKOUT",
       status: "placed",
+    });
+
+    trackEvent({
+      userId: req.user._id,
+      eventType: "order_placed",
+      metadata: {
+        orderId: order._id,
+        totalAmount: order.totalAmount,
+        itemCount: order.items.length,
+      },
     });
 
     // Clear cart after successful order
@@ -52,7 +65,9 @@ export const placeOrder = async (req, res, next) => {
 // GET /api/orders/my
 export const getMyOrders = async (req, res, next) => {
   try {
-    const orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 });
+    const orders = await Order.find({ user: req.user._id }).sort({
+      createdAt: -1,
+    });
     res.json(orders);
   } catch (err) {
     next(err);
@@ -68,7 +83,10 @@ export const requestReturn = async (req, res, next) => {
       throw new Error("Please provide a return reason");
     }
 
-    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    const order = await Order.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    });
     if (!order) {
       res.status(404);
       throw new Error("Order not found");
@@ -86,6 +104,11 @@ export const requestReturn = async (req, res, next) => {
       requestedAt: new Date(),
     };
     await order.save();
+    trackEvent({
+      userId: req.user._id,
+      eventType: "return_requested",
+      metadata: { orderId: order._id, reason },
+    });
 
     res.json(order);
   } catch (err) {
@@ -102,7 +125,10 @@ export const submitReturnReceipt = async (req, res, next) => {
       throw new Error("Courier name and tracking number are required");
     }
 
-    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    const order = await Order.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    });
     if (!order) {
       res.status(404);
       throw new Error("Order not found");
@@ -122,6 +148,15 @@ export const submitReturnReceipt = async (req, res, next) => {
       dispatchedAt: new Date(),
     };
     await order.save();
+    trackEvent({
+      userId: req.user._id,
+      eventType: "return_dispatched",
+      metadata: {
+        orderId: order._id,
+        courierName,
+        trackingNumber,
+      },
+    });
 
     res.json(order);
   } catch (err) {
@@ -158,6 +193,24 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     await order.save();
+
+    const statusEventMap = {
+      packed: "order_packed",
+      dispatched: "order_dispatched",
+      delivered: "order_delivered",
+      return_received: "return_received",
+    };
+    if (statusEventMap[status]) {
+      trackEvent({
+        userId: order.user,
+        eventType: statusEventMap[status],
+        metadata: {
+          orderId: order._id,
+          courierName: order.dispatchDetails?.courierName || "",
+          trackingNumber: order.dispatchDetails?.trackingNumber || "",
+        },
+      });
+    }
     res.json(order);
   } catch (err) {
     next(err);
@@ -176,11 +229,13 @@ export const getAllOrders = async (req, res, next) => {
   }
 };
 
-
 // PUT /api/orders/:id/cancel  (Customer cancels only before "packed")
 export const cancelOrder = async (req, res, next) => {
   try {
-    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    const order = await Order.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    });
     if (!order) {
       res.status(404);
       throw new Error("Order not found");
@@ -188,11 +243,18 @@ export const cancelOrder = async (req, res, next) => {
 
     if (order.status !== "placed") {
       res.status(400);
-      throw new Error("Order cannot be cancelled once it is packed or dispatched");
+      throw new Error(
+        "Order cannot be cancelled once it is packed or dispatched",
+      );
     }
 
     order.status = "cancelled";
     await order.save();
+    trackEvent({
+      userId: req.user._id,
+      eventType: "order_cancelled",
+      metadata: { orderId: order._id, totalAmount: order.totalAmount },
+    });
 
     res.json({ message: "Order cancelled successfully", order });
   } catch (err) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import api from "../../api/axios";
 import { useCart } from "../../context/CartContext";
+import { useAuth } from "../../context/AuthContext";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -11,6 +12,7 @@ export default function ProductDetail() {
   const [selectedSize, setSelectedSize] = useState("");
   const [activeTab, setActiveTab] = useState("details");
   const { refreshCartCount } = useCart();
+  const { user } = useAuth();
 
   useEffect(() => {
     setLoading(true);
@@ -23,6 +25,22 @@ export default function ProductDetail() {
       .catch(() => setProduct(null))
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    if (!product || !user) return;
+    api
+      .post("/events", {
+        eventType: "product_viewed",
+        metadata: {
+          productId: product._id,
+          productName: product.name,
+          ageGroup: product.ageGroup,
+          category: product.category,
+          price: product.price,
+        },
+      })
+      .catch(() => {}); // silent fail so browsing is never interrupted
+  }, [product, user]);
 
   if (loading) {
     return (

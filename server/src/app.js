@@ -6,6 +6,7 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import authRoutes from "./routes/authRoutes.js";
 import cartRoutes from "./routes/cartRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
+import eventRoutes from "./routes/eventRoutes.js";
 
 
 const app = express();
@@ -24,6 +25,8 @@ app.use("/api/auth", authRoutes);
 
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);
+
+app.use("/api/events", eventRoutes);
 
 
 app.use(errorHandler);
