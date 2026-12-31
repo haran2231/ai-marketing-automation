@@ -8,10 +8,13 @@ import Cart from "./pages/store/Cart";
 import Checkout from "./pages/store/Checkout";
 import Login from "./pages/store/Login";
 import Register from "./pages/store/Register";
+import { CartProvider } from "./context/CartContext";
+import Profile from "./pages/store/Profile";
 
 export default function App() {
   return (
     <AuthProvider>
+      <CartProvider>
       <BrowserRouter>
         <div className="min-h-screen flex flex-col bg-slate-50">
           <Navbar />
@@ -23,11 +26,13 @@ export default function App() {
               <Route path="/checkout" element={<Checkout />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/profile" element={<Profile />} />
             </Routes>
           </main>
           <Footer />
         </div>
       </BrowserRouter>
+      </CartProvider>
     </AuthProvider>
   );
 }

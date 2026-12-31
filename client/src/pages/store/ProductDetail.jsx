@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import api from "../../api/axios";
+import { useCart } from "../../context/CartContext";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -9,6 +10,7 @@ export default function ProductDetail() {
   const [qty, setQty] = useState(1);
   const [selectedSize, setSelectedSize] = useState("");
   const [activeTab, setActiveTab] = useState("details");
+  const { refreshCartCount } = useCart();
 
   useEffect(() => {
     setLoading(true);
@@ -187,6 +189,7 @@ export default function ProductDetail() {
                     size: selectedSize,
                     quantity: qty,
                   });
+                  await refreshCartCount();
                   alert("Added to cart!");
                 }}
                 className="flex-1 h-12 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white font-semibold rounded-lg transition shadow-sm cursor-pointer"

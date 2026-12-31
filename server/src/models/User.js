@@ -12,6 +12,15 @@ const userSchema = new mongoose.Schema(
       trim: true,
     },
     password: { type: String, required: true, minlength: 6, select: false },
+    mobile: { type: String, default: "", trim: true },
+    dob: { type: Date, default: null },
+    whatsappNumber: { type: String, default: "", trim: true },
+    address: {
+      addressLine: { type: String, default: "" },
+      city: { type: String, default: "" },
+      pincode: { type: String, default: "" },
+    },
+    isVerified: { type: Boolean, default: false },
     role: {
       type: String,
       enum: ["customer", "admin"],

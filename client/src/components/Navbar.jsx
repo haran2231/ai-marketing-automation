@@ -1,9 +1,12 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  // inside Navbar():
+  const { cartCount } = useCart();
 
   const handleLogout = () => {
     logout();
@@ -19,7 +22,8 @@ export default function Navbar() {
             LK
           </span>
           <span className="font-bold text-lg tracking-tight text-slate-900">
-            LittleKite <span className="text-teal-600 font-medium text-sm">Kids</span>
+            LittleKite{" "}
+            <span className="text-teal-600 font-medium text-sm">Kids</span>
           </span>
         </Link>
 
@@ -31,8 +35,25 @@ export default function Navbar() {
           <a href="/#why-us" className="hover:text-teal-600 transition">
             Why Us
           </a>
-          <Link to="/cart" className="hover:text-teal-600 transition">
+          {/* <Link to="/cart" className="hover:text-teal-600 transition">
             Cart
+          </Link> */}
+          <Link
+            to="/cart"
+            className="relative hover:text-teal-600 transition inline-flex items-center gap-1"
+          >
+            <span>Cart</span>
+            {cartCount > 0 && (
+              <span className="absolute -top-2.5 -right-4 min-w-[18px] h-[18px] px-1 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">
+                {cartCount}
+              </span>
+            )}
+          </Link>
+          <Link
+            to="/profile"
+            className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition"
+          >
+            Profile
           </Link>
         </nav>
 
@@ -45,9 +66,14 @@ export default function Navbar() {
               </span>
               <Link
                 to="/cart"
-                className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition"
+                className="relative hover:text-teal-600 transition inline-flex items-center gap-1"
               >
-                Cart
+                <span>Cart</span>
+                {cartCount > 0 && (
+                  <span className="absolute -top-2.5 -right-4 min-w-[18px] h-[18px] px-1 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">
+                    {cartCount}
+                  </span>
+                )}
               </Link>
               <button
                 onClick={handleLogout}
