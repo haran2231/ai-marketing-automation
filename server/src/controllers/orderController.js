@@ -1,6 +1,7 @@
 import Cart from "../models/Cart.js";
 import Order from "../models/Order.js";
 import User from "../models/User.js";
+import Product from "../models/Product.js";
 import { trackEvent } from "../services/eventService.js";
 import { sendOrderStatusEmail } from "../services/emailService.js";
 
@@ -21,6 +22,22 @@ export const placeOrder = async (req, res, next) => {
       throw new Error("Your cart is empty");
     }
 
+    // 1. Validate cart items & stock before placing order
+    for (const item of cart.items) {
+      if (!item.product) {
+        res.status(400);
+        throw new Error("A product in your cart is no longer available");
+      }
+      if ((item.product.stock ?? 0) < item.quantity) {
+        res.status(400);
+        throw new Error(
+          item.product.stock > 0
+            ? `Only ${item.product.stock} left for "${item.product.name}". Please reduce quantity.`
+            : `"${item.product.name}" is currently out of stock.`,
+        );
+      }
+    }
+
     const orderItems = cart.items.map((item) => ({
       product: item.product._id,
       name: item.product.name,
@@ -35,6 +52,32 @@ export const placeOrder = async (req, res, next) => {
       0,
     );
 
+    // 2. Atomically decrement stock (prevents race-condition overselling)
+    const decremented = [];
+    for (const item of orderItems) {
+      const updated = await Product.findOneAndUpdate(
+        { _id: item.product, stock: { $gte: item.quantity } },
+        { $inc: { stock: -item.quantity } },
+        { new: true },
+      );
+
+      if (!updated) {
+        // Roll back any items already decremented in this order
+        for (const prev of decremented) {
+          await Product.findByIdAndUpdate(prev.product, {
+            $inc: { stock: prev.quantity },
+          });
+        }
+        res.status(400);
+        throw new Error(
+          `"${item.name}" does not have enough stock left. Please update your cart.`,
+        );
+      }
+
+      decremented.push({ product: item.product, quantity: item.quantity });
+    }
+
+    // 3. Create the order
     const order = await Order.create({
       user: req.user._id,
       items: orderItems,
@@ -113,7 +156,12 @@ export const requestReturn = async (req, res, next) => {
       eventType: "return_requested",
       metadata: { orderId: order._id, reason },
     });
-    sendOrderStatusEmail(req.user.email, req.user.name, order, "return_requested");
+    sendOrderStatusEmail(
+      req.user.email,
+      req.user.name,
+      order,
+      "return_requested",
+    );
 
     res.json(order);
   } catch (err) {
@@ -163,7 +211,12 @@ export const submitReturnReceipt = async (req, res, next) => {
         trackingNumber,
       },
     });
-    sendOrderStatusEmail(req.user.email, req.user.name, order, "return_dispatched");
+    sendOrderStatusEmail(
+      req.user.email,
+      req.user.name,
+      order,
+      "return_dispatched",
+    );
 
     res.json(order);
   } catch (err) {
@@ -181,6 +234,7 @@ export const updateOrderStatus = async (req, res, next) => {
       throw new Error("Order not found");
     }
 
+    const previousStatus = order.status;
     order.status = status;
 
     if (status === "dispatched") {
@@ -192,11 +246,18 @@ export const updateOrderStatus = async (req, res, next) => {
       };
     }
 
-    if (status === "return_received") {
+    if (status === "return_received" && previousStatus !== "return_received") {
       order.returnDetails = {
         ...order.returnDetails,
         receivedAt: new Date(),
       };
+
+      // Restore stock automatically when returned parcel is received
+      for (const item of order.items) {
+        await Product.findByIdAndUpdate(item.product, {
+          $inc: { stock: item.quantity },
+        });
+      }
     }
 
     await order.save();
@@ -220,7 +281,12 @@ export const updateOrderStatus = async (req, res, next) => {
     }
 
     const orderOwner = await User.findById(order.user).select("name email");
-    sendOrderStatusEmail(orderOwner?.email, orderOwner?.name, order, order.status);
+    sendOrderStatusEmail(
+      orderOwner?.email,
+      orderOwner?.name,
+      order,
+      order.status,
+    );
 
     res.json(order);
   } catch (err) {
@@ -228,13 +294,86 @@ export const updateOrderStatus = async (req, res, next) => {
   }
 };
 
-// GET /api/orders/admin/all  (Admin view all orders)
+// GET /api/orders/admin/all?status=&date=&month=&year=&startDate=&endDate=
 export const getAllOrders = async (req, res, next) => {
   try {
-    const orders = await Order.find()
+    const { status, date, month, year, startDate, endDate } = req.query;
+    const filter = {};
+
+    if (status && status !== "all") {
+      filter.status = status;
+    }
+
+    // Date filters on createdAt
+    if (date) {
+      const start = new Date(`${date}T00:00:00.000Z`);
+      const end = new Date(`${date}T23:59:59.999Z`);
+      filter.createdAt = { $gte: start, $lte: end };
+    } else if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate)
+        filter.createdAt.$gte = new Date(`${startDate}T00:00:00.000Z`);
+      if (endDate) filter.createdAt.$lte = new Date(`${endDate}T23:59:59.999Z`);
+    } else if (month && year) {
+      const y = Number(year);
+      const m = Number(month); // 1-12
+      const start = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0));
+      const end = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
+      filter.createdAt = { $gte: start, $lte: end };
+    } else if (year) {
+      const y = Number(year);
+      const start = new Date(Date.UTC(y, 0, 1, 0, 0, 0));
+      const end = new Date(Date.UTC(y, 11, 31, 23, 59, 59, 999));
+      filter.createdAt = { $gte: start, $lte: end };
+    }
+
+    const orders = await Order.find(filter)
       .populate("user", "name email mobile")
       .sort({ createdAt: -1 });
-    res.json(orders);
+
+    // Turnover calculations (exclude cancelled orders from gross turnover)
+    let totalTurnover = 0;
+    let totalRefunded = 0;
+    const dailyMap = {};
+
+    orders.forEach((o) => {
+      const dayKey = new Date(o.createdAt).toISOString().slice(0, 10);
+      if (!dailyMap[dayKey]) {
+        dailyMap[dayKey] = {
+          date: dayKey,
+          orders: 0,
+          turnover: 0,
+          refunded: 0,
+        };
+      }
+      dailyMap[dayKey].orders += 1;
+
+      if (o.status !== "cancelled") {
+        totalTurnover += o.totalAmount || 0;
+        dailyMap[dayKey].turnover += o.totalAmount || 0;
+      }
+
+      if (o.status === "refunded") {
+        const refAmt = o.refundDetails?.amount || o.totalAmount || 0;
+        totalRefunded += refAmt;
+        dailyMap[dayKey].refunded += refAmt;
+      }
+    });
+
+    const dailyTurnover = Object.values(dailyMap).sort((a, b) =>
+      b.date.localeCompare(a.date),
+    );
+
+    res.json({
+      orders,
+      summary: {
+        totalOrders: orders.length,
+        totalTurnover,
+        totalRefunded,
+        netTurnover: totalTurnover - totalRefunded,
+        dailyTurnover,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -262,6 +401,13 @@ export const cancelOrder = async (req, res, next) => {
     order.status = "cancelled";
     await order.save();
 
+    // Restore stock when customer cancels a placed order
+    for (const item of order.items) {
+      await Product.findByIdAndUpdate(item.product, {
+        $inc: { stock: item.quantity },
+      });
+    }
+
     trackEvent({
       userId: req.user._id,
       eventType: "order_cancelled",
@@ -275,7 +421,7 @@ export const cancelOrder = async (req, res, next) => {
   }
 };
 
-// PUT /api/orders/:id/refund  (Admin issues dummy refund after return_received)
+// PUT /api/orders/:id/refund  (Admin issues dummy refund after return_received or cancelled)
 export const processRefund = async (req, res, next) => {
   try {
     const { amount, referenceId, note } = req.body;
@@ -286,9 +432,11 @@ export const processRefund = async (req, res, next) => {
       throw new Error("Order not found");
     }
 
-    if (order.status !== "return_received") {
+    if (!["return_received", "cancelled"].includes(order.status)) {
       res.status(400);
-      throw new Error("Refund can only be processed after return is received");
+      throw new Error(
+        "Refund can only be processed after return is received or order is cancelled",
+      );
     }
 
     const refundAmount =
@@ -303,7 +451,9 @@ export const processRefund = async (req, res, next) => {
     order.refundDetails = {
       amount: refundAmount,
       referenceId: dummyRef,
-      note: note?.trim() || "Dummy refund processed by admin",
+      note:
+        note?.trim() ||
+        "Refund initiated. Amount will be credited to your original payment method within 24–48 hours.",
       refundedAt: new Date(),
     };
 
@@ -320,7 +470,12 @@ export const processRefund = async (req, res, next) => {
     });
 
     const orderOwner = await User.findById(order.user).select("name email");
-    sendOrderStatusEmail(orderOwner?.email, orderOwner?.name, order, order.status);
+    sendOrderStatusEmail(
+      orderOwner?.email,
+      orderOwner?.name,
+      order,
+      order.status,
+    );
 
     res.json({ message: "Refund processed successfully", order });
   } catch (err) {

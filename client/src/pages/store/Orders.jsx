@@ -182,6 +182,7 @@ export default function Orders() {
                       </div>
                     ))}
                   </div>
+
                   {order.status === "placed" && (
                     <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                       <p className="text-xs text-slate-500">
@@ -198,8 +199,9 @@ export default function Orders() {
 
                   {order.status === "cancelled" && (
                     <div className="mt-4 bg-red-50 border border-red-100 rounded-xl p-3 text-xs text-red-700">
-                      <strong>Order cancelled.</strong> This order was cancelled
-                      before packing.
+                      <strong>Order cancelled.</strong> Refund will be initiated
+                      and credited to your original payment method within{" "}
+                      <strong>24–48 hours</strong>.
                     </div>
                   )}
 
@@ -220,9 +222,10 @@ export default function Orders() {
                           ).toLocaleDateString()}
                         </p>
                       )}
-                      {order.refundDetails?.note && (
-                        <p>{order.refundDetails.note}</p>
-                      )}
+                      <p>
+                        {order.refundDetails?.note ||
+                          "It will reflect in your original payment method within 24–48 hours."}
+                      </p>
                     </div>
                   )}
 
@@ -333,7 +336,8 @@ export default function Orders() {
                   {order.status === "return_received" && (
                     <div className="mt-4 bg-teal-50 border border-teal-100 rounded-xl p-3 text-xs text-teal-900">
                       <strong>Return received!</strong> Our team has received
-                      your returned parcel.
+                      your returned parcel. Refund will be processed within{" "}
+                      <strong>24–48 hours</strong>.
                     </div>
                   )}
                 </div>

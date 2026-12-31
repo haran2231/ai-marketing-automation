@@ -12,6 +12,14 @@ const CATEGORIES = [
   "Sleepwear",
 ];
 
+const BADGE_LABELS = {
+  limited_stock: { text: "Limited Stock", cls: "bg-red-600 text-white" },
+  festival_arrival: { text: "Festival Arrival", cls: "bg-purple-600 text-white" },
+  new_arrival: { text: "New Arrival", cls: "bg-teal-600 text-white" },
+  bestseller: { text: "Bestseller", cls: "bg-amber-500 text-white" },
+  trending: { text: "Trending", cls: "bg-blue-600 text-white" },
+};
+
 export default function Products() {
   const [products, setProducts] = useState([]);
   const [ageGroup, setAgeGroup] = useState("All");
@@ -118,8 +126,8 @@ export default function Products() {
           ))}
         </div>
       </section>
-      
-      {/* Header / Hero */}
+
+      {/* Header / Filter Bar */}
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
@@ -168,7 +176,7 @@ export default function Products() {
       </header>
 
       {/* Product Grid */}
-      <main className="max-w-7xl mx-auto px-6 py-10">
+      <main id="collection" className="max-w-7xl mx-auto px-6 py-10">
         {loading ? (
           <p className="text-slate-500">Loading collection...</p>
         ) : products.length === 0 ? (
@@ -186,40 +194,64 @@ export default function Products() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {products.map((p) => (
-              <Link
-                key={p._id}
-                to={`/products/${p._id}`}
-                className="group bg-white rounded-2xl border border-slate-200 overflow-hidden hover:shadow-md transition"
-              >
-                <div className="relative aspect-[4/5] bg-slate-100 overflow-hidden">
-                  <img
-                    src={p.imageUrl}
-                    alt={p.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                  />
-                  <span className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2.5 py-1 rounded-full text-xs font-semibold text-slate-800">
-                    {p.ageGroup}
-                  </span>
-                </div>
-                <div className="p-4">
-                  <p className="text-xs font-medium text-teal-600 uppercase tracking-wide">
-                    {p.category}
-                  </p>
-                  <h3 className="font-semibold text-slate-900 mt-1 line-clamp-1">
-                    {p.name}
-                  </h3>
-                  <div className="flex items-center justify-between mt-3">
-                    <span className="text-lg font-bold text-slate-900">
-                      ₹{p.price}
+            {products.map((p) => {
+              const isInStock = p.inStock !== false;
+              return (
+                <Link
+                  key={p._id}
+                  to={`/products/${p._id}`}
+                  className="group bg-white rounded-2xl border border-slate-200 overflow-hidden hover:shadow-md transition"
+                >
+                  <div className="relative aspect-[4/5] bg-slate-100 overflow-hidden">
+                    <img
+                      src={p.imageUrl}
+                      alt={p.name}
+                      className={`w-full h-full object-cover group-hover:scale-105 transition duration-300 ${
+                        !isInStock ? "opacity-70 grayscale-[30%]" : ""
+                      }`}
+                    />
+                    <span className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2.5 py-1 rounded-full text-xs font-semibold text-slate-800">
+                      {p.ageGroup}
                     </span>
-                    <span className="text-xs text-slate-500">
-                      {p.stock > 0 ? `${p.stock} left` : "Out of stock"}
-                    </span>
+
+                    {!isInStock ? (
+                      <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-900/90 text-white">
+                        Out of Stock
+                      </span>
+                    ) : (
+                      p.badge &&
+                      BADGE_LABELS[p.badge] && (
+                        <span
+                          className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold shadow-sm ${BADGE_LABELS[p.badge].cls}`}
+                        >
+                          {BADGE_LABELS[p.badge].text}
+                        </span>
+                      )
+                    )}
                   </div>
-                </div>
-              </Link>
-            ))}
+                  <div className="p-4">
+                    <p className="text-xs font-medium text-teal-600 uppercase tracking-wide">
+                      {p.category}
+                    </p>
+                    <h3 className="font-semibold text-slate-900 mt-1 line-clamp-1">
+                      {p.name}
+                    </h3>
+                    <div className="flex items-center justify-between mt-3">
+                      <span className="text-lg font-bold text-slate-900">
+                        ₹{p.price}
+                      </span>
+                      <span
+                        className={`text-xs font-medium ${
+                          isInStock ? "text-emerald-600" : "text-red-600"
+                        }`}
+                      >
+                        {isInStock ? "In Stock" : "Out of Stock"}
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </main>

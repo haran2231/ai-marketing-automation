@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api/axios";
+import { exportToExcel } from "../../utils/exportToExcel";
 
 const SEGMENTS = [
   { key: "all", label: "All Customers" },
@@ -15,8 +16,18 @@ const SEGMENTS = [
 ];
 
 const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
 export default function AdminCustomers() {
@@ -50,6 +61,23 @@ export default function AdminCustomers() {
     loadAudience();
   }, [segment, month, day, ageGroup]);
 
+  const handleExportCustomers = () => {
+    const rows = customers.map((c) => ({
+      Name: c.name || "",
+      Email: c.email || "",
+      Mobile: c.mobile || "",
+      WhatsApp: c.whatsappNumber || "",
+      DOB: c.dob ? new Date(c.dob).toLocaleDateString() : "",
+      City: c.address?.city || "",
+      Verified: c.isVerified ? "Yes" : "No",
+      CartItems: segment === "abandoned_cart" ? c.cartItemCount || 0 : "",
+      CartValue: segment === "abandoned_cart" ? c.cartValue || 0 : "",
+      JoinedDate: c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "",
+    }));
+
+    exportToExcel(rows, `customers_${segment}`);
+  };
+
   const handleBirthdayWish = async (c) => {
     setSendingId(c._id);
     try {
@@ -74,9 +102,18 @@ export default function AdminCustomers() {
               {customers.length} customer(s) matching current filter
             </p>
           </div>
-          <Link to="/admin" className="text-sm text-teal-600 hover:underline">
-            ← Back to Dashboard
-          </Link>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleExportCustomers}
+              disabled={customers.length === 0}
+              className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+            >
+              Export Excel ({customers.length})
+            </button>
+            <Link to="/admin" className="text-sm text-teal-600 hover:underline">
+              ← Back to Dashboard
+            </Link>
+          </div>
         </div>
 
         {/* Segment Tabs */}
@@ -101,7 +138,9 @@ export default function AdminCustomers() {
           {segment === "birthday_month" && (
             <>
               <div>
-                <label className="block text-xs text-slate-500 mb-1">Month</label>
+                <label className="block text-xs text-slate-500 mb-1">
+                  Month
+                </label>
                 <select
                   value={month}
                   onChange={(e) => setMonth(e.target.value)}
@@ -191,7 +230,9 @@ export default function AdminCustomers() {
               <tbody className="divide-y divide-slate-100">
                 {customers.map((c) => (
                   <tr key={c._id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3 font-medium text-slate-900">{c.name}</td>
+                    <td className="px-5 py-3 font-medium text-slate-900">
+                      {c.name}
+                    </td>
                     <td className="px-5 py-3 text-slate-600">{c.email}</td>
                     <td className="px-5 py-3 text-slate-600">
                       {c.dob ? new Date(c.dob).toLocaleDateString() : "—"}

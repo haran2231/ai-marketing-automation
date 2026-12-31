@@ -1,5 +1,13 @@
 import mongoose from "mongoose";
 
+const BADGE_LABELS = {
+  limited_stock: { text: "Limited Stock", cls: "bg-red-600 text-white" },
+  festival_arrival: { text: "Festival Arrival", cls: "bg-purple-600 text-white" },
+  new_arrival: { text: "New Arrival", cls: "bg-teal-600 text-white" },
+  bestseller: { text: "Bestseller", cls: "bg-amber-500 text-white" },
+  trending: { text: "Trending", cls: "bg-blue-600 text-white" },
+};
+
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -23,8 +31,25 @@ const productSchema = new mongoose.Schema(
     },
     imageUrl: { type: String, required: true },
     stock: { type: Number, required: true, default: 10, min: 0 },
+    stock: {
+      type: Number,
+      default: 10,
+      min: 0,
+    },
+    badge: {
+      type: String,
+      enum: [
+        "",
+        "limited_stock",
+        "festival_arrival",
+        "new_arrival",
+        "bestseller",
+        "trending",
+      ],
+      default: "",
+    },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // Index for fast category & age filtering

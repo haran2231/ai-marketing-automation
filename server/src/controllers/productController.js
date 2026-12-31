@@ -1,17 +1,13 @@
 import Product from "../models/Product.js";
 
-// // GET /api/products (public)
-// export const getProducts = async (req, res, next) => {
-//   try {
-//     const products = await Product.find().sort({ createdAt: -1 });
-//     res.json(products);
-//   } catch (err) {
-//     next(err);
-//   }
-// };
+const formatForCustomer = (product) => {
+  const obj = product.toObject ? product.toObject() : { ...product };
+  obj.inStock = (obj.stock ?? 0) > 0;
+  delete obj.stock; // Never expose exact quantity to customers
+  return obj;
+};
 
-
-// GET /api/products?ageGroup=3-5%20yrs&category=Party%20Wear
+// GET /api/products?ageGroup=3-5%20yrs&category=Party%20Wear&includeStock=true
 export const getProducts = async (req, res, next) => {
   try {
     const filter = {};
@@ -26,7 +22,13 @@ export const getProducts = async (req, res, next) => {
     }
 
     const products = await Product.find(filter).sort({ createdAt: -1 });
-    res.json(products);
+
+    const data =
+      req.query.includeStock === "true"
+        ? products
+        : products.map(formatForCustomer);
+
+    res.json(data);
   } catch (err) {
     next(err);
   }
@@ -40,30 +42,15 @@ export const getProductById = async (req, res, next) => {
       res.status(404);
       throw new Error("Product not found");
     }
-    res.json(product);
+
+    const data =
+      req.query.includeStock === "true" ? product : formatForCustomer(product);
+
+    res.json(data);
   } catch (err) {
     next(err);
   }
 };
-
-// POST /api/products (admin only)
-// export const createProduct = async (req, res, next) => {
-//   try {
-//     const { name, slug, description, price, category, imageUrl, stock } = req.body;
-//     const product = await Product.create({
-//       name,
-//       slug,
-//       description,
-//       price,
-//       category,
-//       imageUrl,
-//       stock,
-//     });
-//     res.status(201).json(product);
-//   } catch (err) {
-//     next(err);
-//   }
-// };
 
 // Helper to turn "Blue Cotton Frock" -> "blue-cotton-frock"
 const makeSlug = (text) =>
@@ -86,12 +73,14 @@ export const createProduct = async (req, res, next) => {
       description,
       imageUrl,
       sizes,
+      stock,
+      badge,
     } = req.body;
 
     if (!name || !price || !ageGroup || !category || !imageUrl) {
       res.status(400);
       throw new Error(
-        "Name, price, age group, category, and image URL are required"
+        "Name, price, age group, category, and image URL are required",
       );
     }
 
@@ -107,6 +96,8 @@ export const createProduct = async (req, res, next) => {
       category,
       description: description || "",
       imageUrl,
+      stock: stock !== undefined ? Math.max(0, Number(stock)) : 0,
+      badge: badge || "",
       sizes: Array.isArray(sizes)
         ? sizes
         : String(sizes || "S,M,L")
@@ -130,7 +121,18 @@ export const updateProduct = async (req, res, next) => {
       throw new Error("Product not found");
     }
 
-    const { name, slug, price, ageGroup, category, description, imageUrl, sizes } = req.body;
+    const {
+      name,
+      slug,
+      price,
+      ageGroup,
+      category,
+      description,
+      imageUrl,
+      sizes,
+      stock,
+      badge,
+    } = req.body;
 
     if (name !== undefined) product.name = name;
     if (price !== undefined) product.price = Number(price);
@@ -138,6 +140,8 @@ export const updateProduct = async (req, res, next) => {
     if (category !== undefined) product.category = category;
     if (description !== undefined) product.description = description;
     if (imageUrl !== undefined) product.imageUrl = imageUrl;
+    if (stock !== undefined) product.stock = Math.max(0, Number(stock));
+    if (badge !== undefined) product.badge = badge;
 
     if (sizes !== undefined) {
       product.sizes = Array.isArray(sizes)
@@ -151,7 +155,10 @@ export const updateProduct = async (req, res, next) => {
     if (slug !== undefined || name !== undefined) {
       const baseSlug = makeSlug(slug || product.name);
       if (baseSlug && baseSlug !== product.slug) {
-        const existing = await Product.findOne({ slug: baseSlug, _id: { $ne: product._id } });
+        const existing = await Product.findOne({
+          slug: baseSlug,
+          _id: { $ne: product._id },
+        });
         product.slug = existing ? `${baseSlug}-${Date.now()}` : baseSlug;
       }
     }
