@@ -16,6 +16,7 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminProducts from "./pages/admin/AdminProducts";
 import AdminCustomers from "./pages/admin/AdminCustomers";
 import AdminOrders from "./pages/admin/AdminOrders";
+import AdminCustomerDetail from "./pages/admin/AdminCustomerDetail";
 
 export default function App() {
   return (
@@ -64,6 +65,15 @@ export default function App() {
                   element={
                     <AdminRoute>
                       <AdminOrders />
+                    </AdminRoute>
+                  }
+                />
+
+                <Route
+                  path="/admin/customers/:id"
+                  element={
+                    <AdminRoute>
+                      <AdminCustomerDetail />
                     </AdminRoute>
                   }
                 />
