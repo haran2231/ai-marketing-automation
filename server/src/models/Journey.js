@@ -7,11 +7,21 @@ const stepSchema = new mongoose.Schema(
       enum: ["wait", "send_email"],
       required: true,
     },
-    // For "wait" step
+    // For "wait" step (legacy minutes support + demo seconds/mins mode)
     delayMinutes: {
       type: Number,
       default: 0,
       min: 0,
+    },
+    delayValue: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    delayUnit: {
+      type: String,
+      enum: ["seconds", "minutes", "hours", "days"],
+      default: "minutes",
     },
     // For "send_email" step
     subject: {

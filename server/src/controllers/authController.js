@@ -8,6 +8,7 @@ import Order from "../models/Order.js";
 import Event from "../models/Event.js";
 import Cart from "../models/Cart.js";
 import { sendBirthdayWishEmail } from "../services/emailService.js";
+import { trackEvent } from "../services/eventService.js";
 
 const generateToken = (id, role) =>
   jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: "7d" });
@@ -93,7 +94,18 @@ export const register = async (req, res, next) => {
       role: "customer",
     });
 
+    
+
     await Otp.deleteMany({ email: normalizedEmail });
+
+    trackEvent({
+      userId: user._id,
+      eventType: "user_registered",
+      metadata: {
+        name: user.name,
+        email: user.email,
+      },
+    });
 
     res.status(201).json({
       token: generateToken(user._id, user.role),

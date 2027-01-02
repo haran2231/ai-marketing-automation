@@ -3,6 +3,107 @@ import JourneyEnrollment from "../models/JourneyEnrollment.js";
 import User from "../models/User.js";
 import Cart from "../models/Cart.js";
 import { sendEmail } from "./emailService.js";
+import agenda, { getDelayDate, startAgenda } from "./agenda.js";
+
+const JOB_NAME = "execute-journey-step";
+
+// Helper to safely compute delay from either new (delayValue + delayUnit) or old (delayMinutes) fields
+const getStepRunDate = (step) => {
+  if (!step || step.type !== "wait") return new Date();
+  const amount = step.delayValue ?? step.delayMinutes ?? 0;
+  const unit = step.delayUnit || "minutes";
+  return getDelayDate(amount, unit);
+};
+
+// Executes a single step for one enrollment (called by Agenda)
+export const executeEnrollmentStep = async (enrollmentId) => {
+  const enrollment = await JourneyEnrollment.findById(enrollmentId).populate(
+    "journey user"
+  );
+  if (!enrollment || enrollment.status !== "active") return;
+
+  try {
+    const { journey, user } = enrollment;
+    if (!journey || !user || !journey.isActive) {
+      enrollment.status = "completed";
+      await enrollment.save();
+      return;
+    }
+
+    const step = journey.steps[enrollment.currentStepIndex];
+    if (!step) {
+      enrollment.status = "completed";
+      await enrollment.save();
+      return;
+    }
+
+    // Exit cart-triggered journeys if the customer's cart is now empty
+    if (["added_to_cart", "cart_abandoned"].includes(journey.triggerEvent)) {
+      const cart = await Cart.findOne({ user: user._id });
+      const isEmpty = !cart || !cart.items || cart.items.length === 0;
+
+      if (isEmpty) {
+        console.log(
+          `[Agenda] Cart is empty for ${user.email}, exiting "${journey.name}"`
+        );
+        enrollment.status = "completed";
+        await enrollment.save();
+        return;
+      }
+    }
+
+    let nextRunAt = new Date();
+
+    if (step.type === "send_email") {
+      const personalizedBody = (step.body || "").replace(
+        /\{\{name\}\}/g,
+        user.name || "there"
+      );
+      await sendEmail({
+        to: user.email,
+        subject: step.subject || journey.name,
+        html: `<p>${personalizedBody.replace(/\n/g, "<br/>")}</p>`,
+      });
+      console.log(
+        `[Agenda] Sent "${step.subject}" to ${user.email} (${journey.name})`
+      );
+
+      enrollment.currentStepIndex += 1;
+      nextRunAt = new Date();
+    } else if (step.type === "wait") {
+      nextRunAt = getStepRunDate(step);
+      enrollment.currentStepIndex += 1;
+      console.log(
+        `[Agenda] Waiting until ${nextRunAt.toISOString()} for ${user.email} (${journey.name})`
+      );
+    }
+
+    if (enrollment.currentStepIndex >= journey.steps.length) {
+      enrollment.status = "completed";
+      await enrollment.save();
+      return;
+    }
+
+    enrollment.nextRunAt = nextRunAt;
+    await enrollment.save();
+
+    // Schedule the next step in Agenda
+    await agenda.schedule(nextRunAt, JOB_NAME, {
+      enrollmentId: enrollment._id.toString(),
+    });
+  } catch (err) {
+    console.error("[Agenda] Enrollment error:", err.message);
+    enrollment.status = "failed";
+    await enrollment.save();
+  }
+};
+
+// Register the Agenda job handler
+agenda.define(JOB_NAME, async (job) => {
+  const { enrollmentId } = job.attrs.data || {};
+  if (!enrollmentId) return;
+  await executeEnrollmentStep(enrollmentId);
+});
 
 // Call this whenever an event is tracked
 export const enrollUserInJourneys = async (userId, eventType, metadata = {}) => {
@@ -25,15 +126,14 @@ export const enrollUserInJourneys = async (userId, eventType, metadata = {}) => 
     if (existing) continue;
 
     const firstStep = journey.steps[0];
-    const delayMs =
-      firstStep.type === "wait" ? (firstStep.delayMinutes || 0) * 60 * 1000 : 0;
+    const runAt = getStepRunDate(firstStep);
 
-    await JourneyEnrollment.create({
+    const enrollment = await JourneyEnrollment.create({
       journey: journey._id,
       user: userId,
       triggerEvent: eventType,
       currentStepIndex: firstStep.type === "wait" ? 1 : 0,
-      nextRunAt: new Date(Date.now() + delayMs),
+      nextRunAt: runAt,
       status: "active",
       metadata,
     });
@@ -42,92 +142,18 @@ export const enrollUserInJourneys = async (userId, eventType, metadata = {}) => 
       $inc: { enrolledCount: 1 },
     });
 
-    console.log(`[Journey] Enrolled user ${userId} into "${journey.name}"`);
-  }
-};
+    // Trigger schedules a delayed Agenda job (persisted in MongoDB)
+    await agenda.schedule(runAt, JOB_NAME, {
+      enrollmentId: enrollment._id.toString(),
+    });
 
-// Runs every 60 seconds to execute due steps
-export const processDueEnrollments = async () => {
-  const now = new Date();
-  const dueList = await JourneyEnrollment.find({
-    status: "active",
-    nextRunAt: { $lte: now },
-  }).populate("journey user");
-
-  for (const enrollment of dueList) {
-    try {
-      const { journey, user } = enrollment;
-      if (!journey || !user || !journey.isActive) {
-        enrollment.status = "completed";
-        await enrollment.save();
-        continue;
-      }
-
-      const step = journey.steps[enrollment.currentStepIndex];
-      if (!step) {
-        enrollment.status = "completed";
-        await enrollment.save();
-        continue;
-      }
-
-      // Exit cart-triggered journeys if the customer's cart is now empty
-      if (["added_to_cart", "cart_abandoned"].includes(journey.triggerEvent)) {
-        const cart = await Cart.findOne({ user: user._id });
-        const isEmpty = !cart || !cart.items || cart.items.length === 0;
-
-        if (isEmpty) {
-          console.log(
-            `[Journey] Cart is empty for ${user.email}, exiting "${journey.name}"`
-          );
-          enrollment.status = "completed";
-          await enrollment.save();
-
-          // Optional: uncomment to automatically enroll them in another journey event
-          // await enrollUserInJourneys(user._id, "cart_emptied", { fromJourney: journey.name });
-          continue;
-        }
-      }
-
-      if (step.type === "send_email") {
-        const personalizedBody = (step.body || "").replace(
-          /\{\{name\}\}/g,
-          user.name || "there"
-        );
-        await sendEmail({
-          to: user.email,
-          subject: step.subject || journey.name,
-          html: `<p>${personalizedBody.replace(/\n/g, "<br/>")}</p>`,
-        });
-        console.log(
-          `[Journey] Sent "${step.subject}" to ${user.email} (${journey.name})`
-        );
-
-        enrollment.currentStepIndex += 1;
-        enrollment.nextRunAt = new Date(); // move to next step immediately
-      } else if (step.type === "wait") {
-        const delayMs = (step.delayMinutes || 0) * 60 * 1000;
-        enrollment.currentStepIndex += 1;
-        enrollment.nextRunAt = new Date(Date.now() + delayMs);
-      }
-
-      if (enrollment.currentStepIndex >= journey.steps.length) {
-        enrollment.status = "completed";
-      }
-
-      await enrollment.save();
-    } catch (err) {
-      console.error("[Journey] Enrollment error:", err.message);
-      enrollment.status = "failed";
-      await enrollment.save();
-    }
-  }
-};
-
-export const startJourneyScheduler = () => {
-  console.log("[Journey] Scheduler started (runs every 60s)");
-  setInterval(() => {
-    processDueEnrollments().catch((err) =>
-      console.error("[Journey] Scheduler tick error:", err.message)
+    console.log(
+      `[Agenda] Enrolled user ${userId} into "${journey.name}" (runs at ${runAt.toISOString()})`
     );
-  }, 60 * 1000);
+  }
+};
+
+// Start Agenda (replaces the old 60s setInterval loop)
+export const startJourneyScheduler = async () => {
+  await startAgenda();
 };

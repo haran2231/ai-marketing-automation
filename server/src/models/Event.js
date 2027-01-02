@@ -22,6 +22,7 @@ const eventSchema = new mongoose.Schema(
         "return_requested",
         "return_dispatched",
         "return_received",
+        "user_registered",
       ],
     },
     // Flexible payload: { productId, productName, ageGroup, category, price, orderId, totalAmount, ... }

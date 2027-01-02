@@ -13,14 +13,42 @@ const TRIGGER_OPTIONS = [
   { value: "order_cancelled", label: "Order Cancelled" },
 ];
 
+const DELAY_UNIT_OPTIONS = [
+  { value: "seconds", label: "Seconds (Demo)" },
+  { value: "minutes", label: "Minutes" },
+  { value: "hours", label: "Hours" },
+  { value: "days", label: "Days" },
+];
+
+const formatWaitLabel = (step) => {
+  const val = step.delayValue ?? step.delayMinutes ?? 0;
+  const unit = step.delayUnit || "minutes";
+  const shortMap = {
+    seconds: "sec",
+    minutes: "min",
+    hours: "hr",
+    days: "day",
+  };
+  return `${val} ${shortMap[unit] || "min"}`;
+};
+
 const initialForm = {
   name: "",
   triggerEvent: "cart_abandoned",
   isActive: true,
   steps: [
-    { type: "wait", delayMinutes: 30, subject: "", body: "" },
+    {
+      type: "wait",
+      delayValue: 15,
+      delayUnit: "seconds",
+      delayMinutes: 0,
+      subject: "",
+      body: "",
+    },
     {
       type: "send_email",
+      delayValue: 0,
+      delayUnit: "minutes",
       delayMinutes: 0,
       subject: "Forgot something in your cart?",
       body: "Hi {{name}}, your LittleKite picks are still waiting for you!",
@@ -65,6 +93,8 @@ export default function AdminJourneys() {
       isActive: Boolean(journey.isActive),
       steps: (journey.steps || []).map((s) => ({
         type: s.type || "wait",
+        delayValue: s.delayValue ?? s.delayMinutes ?? 0,
+        delayUnit: s.delayUnit || "minutes",
         delayMinutes: s.delayMinutes ?? 0,
         subject: s.subject || "",
         body: s.body || "",
@@ -85,8 +115,22 @@ export default function AdminJourneys() {
   const addStep = (type) => {
     const newStep =
       type === "wait"
-        ? { type: "wait", delayMinutes: 60, subject: "", body: "" }
-        : { type: "send_email", delayMinutes: 0, subject: "", body: "" };
+        ? {
+            type: "wait",
+            delayValue: 15,
+            delayUnit: "seconds",
+            delayMinutes: 0,
+            subject: "",
+            body: "",
+          }
+        : {
+            type: "send_email",
+            delayValue: 0,
+            delayUnit: "minutes",
+            delayMinutes: 0,
+            subject: "",
+            body: "",
+          };
     setForm((prev) => ({ ...prev, steps: [...prev.steps, newStep] }));
   };
 
@@ -119,12 +163,18 @@ export default function AdminJourneys() {
       name: form.name.trim(),
       triggerEvent: form.triggerEvent,
       isActive: form.isActive,
-      steps: form.steps.map((s) => ({
-        type: s.type,
-        delayMinutes: s.type === "wait" ? Math.max(0, Number(s.delayMinutes)) : 0,
-        subject: s.type === "send_email" ? s.subject.trim() : "",
-        body: s.type === "send_email" ? s.body : "",
-      })),
+      steps: form.steps.map((s) => {
+        const val = s.type === "wait" ? Math.max(0, Number(s.delayValue)) : 0;
+        const unit = s.delayUnit || "minutes";
+        return {
+          type: s.type,
+          delayValue: val,
+          delayUnit: unit,
+          delayMinutes: unit === "minutes" ? val : 0,
+          subject: s.type === "send_email" ? s.subject.trim() : "",
+          body: s.type === "send_email" ? s.body : "",
+        };
+      }),
     };
 
     setSaving(true);
@@ -172,7 +222,7 @@ export default function AdminJourneys() {
               Journey Builder
             </h1>
             <p className="text-sm text-slate-500">
-              Automate customer emails: Trigger → Wait → Send Email
+              Automate customer emails: Trigger → Wait (Agenda) → Send Email
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -300,19 +350,30 @@ export default function AdminJourneys() {
                   </div>
 
                   {step.type === "wait" ? (
-                    <div className="flex items-center gap-3">
-                      <label className="text-xs text-slate-600">
-                        Delay (minutes):
-                      </label>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="text-xs text-slate-600">Delay:</label>
                       <input
                         type="number"
                         min="0"
-                        value={step.delayMinutes}
+                        value={step.delayValue}
                         onChange={(e) =>
-                          updateStep(idx, "delayMinutes", e.target.value)
+                          updateStep(idx, "delayValue", e.target.value)
                         }
-                        className="w-28 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                        className="w-24 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
                       />
+                      <select
+                        value={step.delayUnit || "minutes"}
+                        onChange={(e) =>
+                          updateStep(idx, "delayUnit", e.target.value)
+                        }
+                        className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                      >
+                        {DELAY_UNIT_OPTIONS.map((u) => (
+                          <option key={u.value} value={u.value}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -436,7 +497,7 @@ export default function AdminJourneys() {
                       <span className="text-slate-400">→</span>
                       {step.type === "wait" ? (
                         <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-medium">
-                          ⏳ Wait {step.delayMinutes} min
+                          ⏳ Wait {formatWaitLabel(step)}
                         </span>
                       ) : (
                         <span className="px-2.5 py-1 rounded-lg bg-teal-100 text-teal-800 font-medium">
