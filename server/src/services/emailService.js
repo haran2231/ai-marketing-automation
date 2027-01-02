@@ -126,17 +126,23 @@ export const sendBirthdayWishEmail = async (userEmail, userName) => {
 
 // Generic email sender (used by Journey Builder & automations)
 export const sendEmail = async ({ to, subject, html }) => {
+  const isFullHtml =
+    html?.trim().startsWith("<!doctype") ||
+    html?.trim().startsWith("<html");
+
   await transporter.sendMail({
     from: `"LittleKite Kids" <${process.env.EMAIL_USER}>`,
     to,
     subject,
-    html: `
-      <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 560px; margin: auto;">
-        <h2 style="color: #0d9488;">LittleKite Kids</h2>
-        ${html}
-        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-        <p style="font-size: 12px; color: #64748b;">Thank you for shopping with LittleKite Kids.</p>
-      </div>
-    `,
+    html: isFullHtml
+      ? html
+      : `
+        <div style="font-family: Arial, sans-serif; color: #1e293b; max-width: 560px; margin: auto;">
+          <h2 style="color: #0d9488;">LittleKite Kids</h2>
+          ${html}
+          <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+          <p style="font-size: 12px; color: #64748b;">Thank you for shopping with LittleKite Kids.</p>
+        </div>
+      `,
   });
 };

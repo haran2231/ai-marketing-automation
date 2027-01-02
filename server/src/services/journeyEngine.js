@@ -2,8 +2,10 @@ import Journey from "../models/Journey.js";
 import JourneyEnrollment from "../models/JourneyEnrollment.js";
 import User from "../models/User.js";
 import Cart from "../models/Cart.js";
+import Product from "../models/Product.js";
 import { sendEmail } from "./emailService.js";
 import agenda, { getDelayDate, startAgenda } from "./agenda.js";
+import { buildJourneyEmailHtml } from "./emailTemplateService.js";
 
 const JOB_NAME = "execute-journey-step";
 
@@ -55,17 +57,37 @@ export const executeEnrollmentStep = async (enrollmentId) => {
     let nextRunAt = new Date();
 
     if (step.type === "send_email") {
-      const personalizedBody = (step.body || "").replace(
-        /\{\{name\}\}/g,
-        user.name || "there"
-      );
+      let products = [];
+
+      if (["added_to_cart", "cart_abandoned"].includes(journey.triggerEvent)) {
+        const cart = await Cart.findOne({ user: user._id }).populate(
+          "items.product",
+          "name price imageUrl"
+        );
+        products = (cart?.items || [])
+          .map((item) => item.product)
+          .filter(Boolean);
+      } else if (enrollment.metadata?.productId) {
+        const p = await Product.findById(enrollment.metadata.productId).select(
+          "name price imageUrl"
+        );
+        if (p) products = [p];
+      }
+
+      const html = await buildJourneyEmailHtml({
+        userName: user.name || "there",
+        subject: step.subject || journey.name,
+        body: step.body || "",
+        products,
+      });
+
       await sendEmail({
         to: user.email,
         subject: step.subject || journey.name,
-        html: `<p>${personalizedBody.replace(/\n/g, "<br/>")}</p>`,
+        html,
       });
       console.log(
-        `[Agenda] Sent "${step.subject}" to ${user.email} (${journey.name})`
+        `[Agenda] Sent MJML "${step.subject}" to ${user.email} (${journey.name}) with ${products.length} product(s)`
       );
 
       enrollment.currentStepIndex += 1;
