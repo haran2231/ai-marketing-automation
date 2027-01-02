@@ -49,6 +49,24 @@ export default function AdminDrafts() {
     }
   };
 
+  const handleSend = async (id) => {
+    try {
+      setActionId(id);
+      const { data } = await axios.post(
+        `${API_BASE}/api/drafts/${id}/send`,
+        {},
+        { headers: authHeaders }
+      );
+      setDrafts((prev) =>
+        prev.map((d) => (d._id === id ? { ...d, status: data.status } : d))
+      );
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to send draft");
+    } finally {
+      setActionId(null);
+    }
+  };
+
   const badgeClass = (status) => {
     switch (status) {
       case "approved":
@@ -121,6 +139,16 @@ export default function AdminDrafts() {
                       Reject
                     </button>
                   </div>
+                )}
+
+                {draft.status === "approved" && (
+                  <button
+                    disabled={actionId === draft._id}
+                    onClick={() => handleSend(draft._id)}
+                    className="px-4 py-1.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50 shrink-0"
+                  >
+                    {actionId === draft._id ? "Sending..." : "Send Email"}
+                  </button>
                 )}
               </div>
 

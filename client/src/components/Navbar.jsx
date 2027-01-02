@@ -61,6 +61,13 @@ export default function Navbar() {
               >
                 Journeys
               </Link>
+
+              <Link
+                to="/admin/drafts"
+                className="text-sm font-medium text-gray-700 hover:text-teal-600 transition-colors"
+              >
+                Drafts
+              </Link>
             </>
           ) : (
             <>

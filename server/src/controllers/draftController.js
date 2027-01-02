@@ -4,6 +4,7 @@ import Cart from "../models/Cart.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import { generateEmailCopy } from "../services/claudeService.js";
+import { sendEmail } from "../services/emailService.js";
 
 export const createDraft = async (req, res) => {
   try {
@@ -138,6 +139,46 @@ export const rejectDraft = async (req, res) => {
     if (!draft) return res.status(404).json({ message: "Draft not found" });
     return res.json(draft);
   } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+};
+
+export const sendDraft = async (req, res) => {
+  try {
+    const draft = await EmailDraft.findById(req.params.id);
+    if (!draft) {
+      return res.status(404).json({ message: "Draft not found" });
+    }
+    if (draft.status !== "approved") {
+      return res
+        .status(400)
+        .json({ message: "Only approved drafts can be sent." });
+    }
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+        <h2 style="color: #0f766e; margin-top: 0;">${draft.headline}</h2>
+        <p style="color: #374151; line-height: 1.6; white-space: pre-line;">${draft.body}</p>
+        <div style="margin-top: 24px;">
+          <a href="${process.env.CLIENT_URL || "http://localhost:5173"}" style="display: inline-block; background: #0f766e; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 8px; font-weight: 600;">
+            ${draft.ctaText}
+          </a>
+        </div>
+      </div>
+    `;
+
+    await sendEmail({
+      to: draft.toEmail,
+      subject: draft.subject,
+      html,
+    });
+
+    draft.status = "sent";
+    await draft.save();
+
+    return res.json(draft);
+  } catch (err) {
+    console.error("[Draft] Send error:", err.message);
     return res.status(500).json({ message: err.message });
   }
 };
