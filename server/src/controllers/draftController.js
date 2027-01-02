@@ -113,3 +113,31 @@ export const listDrafts = async (req, res) => {
     return res.status(500).json({ message: err.message });
   }
 };
+
+export const approveDraft = async (req, res) => {
+  try {
+    const draft = await EmailDraft.findByIdAndUpdate(
+      req.params.id,
+      { status: "approved" },
+      { new: true }
+    );
+    if (!draft) return res.status(404).json({ message: "Draft not found" });
+    return res.json(draft);
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+};
+
+export const rejectDraft = async (req, res) => {
+  try {
+    const draft = await EmailDraft.findByIdAndUpdate(
+      req.params.id,
+      { status: "rejected" },
+      { new: true }
+    );
+    if (!draft) return res.status(404).json({ message: "Draft not found" });
+    return res.json(draft);
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+};

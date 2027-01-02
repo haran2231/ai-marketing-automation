@@ -18,6 +18,7 @@ import AdminCustomers from "./pages/admin/AdminCustomers";
 import AdminOrders from "./pages/admin/AdminOrders";
 import AdminCustomerDetail from "./pages/admin/AdminCustomerDetail";
 import AdminJourneys from "./pages/admin/AdminJourneys";
+import AdminDrafts from "./pages/admin/AdminDrafts";
 
 export default function App() {
   return (
@@ -79,6 +80,7 @@ export default function App() {
                   }
                 />
                 <Route path="/admin/journeys" element={<AdminJourneys />} />
+                <Route path="/admin/drafts" element={<AdminDrafts />} />
               </Routes>
             </main>
             <Footer />
