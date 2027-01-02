@@ -8,6 +8,8 @@ import cartRoutes from "./routes/cartRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import eventRoutes from "./routes/eventRoutes.js";
 import journeyRoutes from "./routes/journeyRoutes.js";
+import draftRoutes from "./routes/draftRoutes.js";
+
 
 
 
@@ -31,6 +33,9 @@ app.use("/api/orders", orderRoutes);
 
 app.use("/api/events", eventRoutes);
 app.use("/api/journeys", journeyRoutes);
+
+
+app.use("/api/drafts", draftRoutes);
 
 
 app.use(errorHandler);
