@@ -3,12 +3,17 @@ import JourneyEnrollment from "../models/JourneyEnrollment.js";
 import User from "../models/User.js";
 import Cart from "../models/Cart.js";
 import Product from "../models/Product.js";
+import Order from "../models/Order.js";
+import EmailLog from "../models/EmailLog.js";
 import { sendEmail } from "./emailService.js";
 import agenda, { getDelayDate, startAgenda } from "./agenda.js";
 import { buildJourneyEmailHtml } from "./emailTemplateService.js";
-import Order from "../models/Order.js";
 
 const JOB_NAME = "execute-journey-step";
+const MAX_EMAIL_RETRIES = 3;
+const RETRY_DELAY_MS = 2000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Helper to safely compute delay from either new (delayValue + delayUnit) or old (delayMinutes) fields
 const getStepRunDate = (step) => {
@@ -18,11 +23,34 @@ const getStepRunDate = (step) => {
   return getDelayDate(amount, unit);
 };
 
+// T-13: Retry wrapper for transient SMTP/network errors
+const sendEmailWithRetry = async (payload) => {
+  let lastError;
+  for (let attempt = 1; attempt <= MAX_EMAIL_RETRIES; attempt++) {
+    try {
+      await sendEmail(payload);
+      return { success: true, attempts: attempt, lastError: "" };
+    } catch (err) {
+      lastError = err;
+      console.warn(
+        `[EmailRetry] Attempt ${attempt}/${MAX_EMAIL_RETRIES} failed for ${payload.to}: ${err.message}`,
+      );
+      if (attempt < MAX_EMAIL_RETRIES) {
+        await sleep(RETRY_DELAY_MS * attempt); // simple backoff: 2s, 4s
+      }
+    }
+  }
+  return {
+    success: false,
+    attempts: MAX_EMAIL_RETRIES,
+    lastError: lastError?.message || "Unknown email error",
+  };
+};
+
 // Executes a single step for one enrollment (called by Agenda)
 export const executeEnrollmentStep = async (enrollmentId) => {
-  const enrollment = await JourneyEnrollment.findById(enrollmentId).populate(
-    "journey user"
-  );
+  const enrollment =
+    await JourneyEnrollment.findById(enrollmentId).populate("journey user");
   if (!enrollment || enrollment.status !== "active") return;
 
   try {
@@ -47,7 +75,7 @@ export const executeEnrollmentStep = async (enrollmentId) => {
 
       if (isEmpty) {
         console.log(
-          `[Agenda] Cart is empty for ${user.email}, exiting "${journey.name}"`
+          `[Agenda] Cart is empty for ${user.email}, exiting "${journey.name}"`,
         );
         enrollment.status = "completed";
         await enrollment.save();
@@ -64,7 +92,7 @@ export const executeEnrollmentStep = async (enrollmentId) => {
 
       if (recentOrder) {
         console.log(
-          `[Agenda] Order ${recentOrder._id} placed during wait for ${user.email}, skipping "${journey.name}"`
+          `[Agenda] Order ${recentOrder._id} placed during wait for ${user.email}, skipping "${journey.name}"`,
         );
         enrollment.status = "completed";
         await enrollment.save();
@@ -75,46 +103,85 @@ export const executeEnrollmentStep = async (enrollmentId) => {
     let nextRunAt = new Date();
 
     if (step.type === "send_email") {
-      let products = [];
+      // T-13: Duplicate-email prevention check
+      const alreadySent = await EmailLog.findOne({
+        enrollment: enrollment._id,
+        stepIndex: enrollment.currentStepIndex,
+        status: "sent",
+      });
 
-      if (["added_to_cart", "cart_abandoned"].includes(journey.triggerEvent)) {
-        const cart = await Cart.findOne({ user: user._id }).populate(
-          "items.product",
-          "name price imageUrl"
+      if (alreadySent) {
+        console.log(
+          `[EmailLog] Duplicate prevented for ${user.email} (${journey.name}, step ${enrollment.currentStepIndex})`,
         );
-        products = (cart?.items || [])
-          .map((item) => item.product)
-          .filter(Boolean);
-      } else if (enrollment.metadata?.productId) {
-        const p = await Product.findById(enrollment.metadata.productId).select(
-          "name price imageUrl"
+        enrollment.currentStepIndex += 1;
+        nextRunAt = new Date();
+      } else {
+        let products = [];
+
+        if (["added_to_cart", "cart_abandoned"].includes(journey.triggerEvent)) {
+          const cart = await Cart.findOne({ user: user._id }).populate(
+            "items.product",
+            "name price imageUrl",
+          );
+          products = (cart?.items || [])
+            .map((item) => item.product)
+            .filter(Boolean);
+        } else if (enrollment.metadata?.productId) {
+          const p = await Product.findById(enrollment.metadata.productId).select(
+            "name price imageUrl",
+          );
+          if (p) products = [p];
+        }
+
+        const html = await buildJourneyEmailHtml({
+          userName: user.name || "there",
+          subject: step.subject || journey.name,
+          body: step.body || "",
+          products,
+        });
+
+        const result = await sendEmailWithRetry({
+          to: user.email,
+          subject: step.subject || journey.name,
+          html,
+        });
+
+        await EmailLog.findOneAndUpdate(
+          { enrollment: enrollment._id, stepIndex: enrollment.currentStepIndex },
+          {
+            enrollment: enrollment._id,
+            journey: journey._id,
+            user: user._id,
+            toEmail: user.email,
+            subject: step.subject || journey.name,
+            stepIndex: enrollment.currentStepIndex,
+            status: result.success ? "sent" : "failed",
+            attempts: result.attempts,
+            lastError: result.lastError,
+            ...(result.success ? { sentAt: new Date() } : {}),
+          },
+          { upsert: true, new: true },
         );
-        if (p) products = [p];
+
+        if (!result.success) {
+          throw new Error(
+            `Email failed after ${result.attempts} attempts: ${result.lastError}`,
+          );
+        }
+
+        console.log(
+          `[Agenda] Sent MJML "${step.subject}" to ${user.email} (${journey.name}) with ${products.length} product(s) in ${result.attempts} attempt(s)`,
+        );
+
+        enrollment.currentStepIndex += 1;
+        nextRunAt = new Date();
       }
-
-      const html = await buildJourneyEmailHtml({
-        userName: user.name || "there",
-        subject: step.subject || journey.name,
-        body: step.body || "",
-        products,
-      });
-
-      await sendEmail({
-        to: user.email,
-        subject: step.subject || journey.name,
-        html,
-      });
-      console.log(
-        `[Agenda] Sent MJML "${step.subject}" to ${user.email} (${journey.name}) with ${products.length} product(s)`
-      );
-
-      enrollment.currentStepIndex += 1;
-      nextRunAt = new Date();
     } else if (step.type === "wait") {
       nextRunAt = getStepRunDate(step);
       enrollment.currentStepIndex += 1;
       console.log(
-        `[Agenda] Waiting until ${nextRunAt.toISOString()} for ${user.email} (${journey.name})`
+        `[Agenda] Waiting until ${nextRunAt.toISOString()} for ${user.email} (${journey.name})`,
       );
     }
 
@@ -146,7 +213,11 @@ agenda.define(JOB_NAME, async (job) => {
 });
 
 // Call this whenever an event is tracked
-export const enrollUserInJourneys = async (userId, eventType, metadata = {}) => {
+export const enrollUserInJourneys = async (
+  userId,
+  eventType,
+  metadata = {},
+) => {
   if (!userId || !eventType) return;
 
   const journeys = await Journey.find({
@@ -188,7 +259,7 @@ export const enrollUserInJourneys = async (userId, eventType, metadata = {}) => 
     });
 
     console.log(
-      `[Agenda] Enrolled user ${userId} into "${journey.name}" (runs at ${runAt.toISOString()})`
+      `[Agenda] Enrolled user ${userId} into "${journey.name}" (runs at ${runAt.toISOString()})`,
     );
   }
 };
