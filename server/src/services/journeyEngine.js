@@ -6,6 +6,7 @@ import Product from "../models/Product.js";
 import { sendEmail } from "./emailService.js";
 import agenda, { getDelayDate, startAgenda } from "./agenda.js";
 import { buildJourneyEmailHtml } from "./emailTemplateService.js";
+import Order from "../models/Order.js";
 
 const JOB_NAME = "execute-journey-step";
 
@@ -47,6 +48,23 @@ export const executeEnrollmentStep = async (enrollmentId) => {
       if (isEmpty) {
         console.log(
           `[Agenda] Cart is empty for ${user.email}, exiting "${journey.name}"`
+        );
+        enrollment.status = "completed";
+        await enrollment.save();
+        return;
+      }
+    }
+
+    // T-12: Check if customer placed an order AFTER enrolling in this journey
+    if (["added_to_cart", "cart_abandoned"].includes(journey.triggerEvent)) {
+      const recentOrder = await Order.findOne({
+        user: user._id,
+        createdAt: { $gte: enrollment.createdAt },
+      }).select("_id");
+
+      if (recentOrder) {
+        console.log(
+          `[Agenda] Order ${recentOrder._id} placed during wait for ${user.email}, skipping "${journey.name}"`
         );
         enrollment.status = "completed";
         await enrollment.save();
